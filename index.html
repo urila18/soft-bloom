@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <style>:root{color-scheme:light}body{margin:0;font-size:14px}[hidden]{display:none!important}</style>
 <title>Soft Bloom</title>
-<meta name="claude:search" content="Soft Bloom is a pastel match-3 puzzle game. Swap neighbouring shapes by tapping or swiping to line up three or more and reach the score goal within the moves. It has levels, hints and a saved best score.">
+<meta name="claude:search" content="Soft Bloom is a pastel match-3 puzzle game. Swap neighbouring shapes by tapping or swiping to line up three or more and reach the score goal within the moves. It has 20 levels, hints and a saved best score.">
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600&family=Nunito:wght@500;700&display=swap">
 <style>
@@ -39,12 +39,14 @@ h1{font:600 2rem Fredoka,system-ui,sans-serif;margin:0;text-align:center}
 .row{display:flex;gap:8px;justify-content:center}
 .btn{font:600 1rem Fredoka,system-ui,sans-serif;border:0;border-radius:99px;padding:11px 24px;background:var(--accent);color:var(--on-accent);cursor:pointer}
 .btn.alt{background:var(--panel);color:var(--ink)}
+#name{font:700 1rem Nunito,system-ui,sans-serif;text-align:center;border:2px solid var(--well);border-radius:99px;padding:9px 14px;background:var(--panel);color:var(--ink);min-width:0}
 p{margin:0;text-align:center;color:var(--mute);min-height:1.4em}
 </style>
 </head>
 <body>
 <main>
   <h1>Soft Bloom</h1>
+  <input id="name" maxlength="16" placeholder="Set your username" aria-label="Username" autocomplete="off">
   <div class="stats">
     <div class="stat">Score<b id="score">0</b></div>
     <div class="stat">Moves<b id="moves">25</b></div>
@@ -56,7 +58,7 @@ p{margin:0;text-align:center;color:var(--mute);min-height:1.4em}
     <div class="over" id="over" hidden><h2 id="otitle"></h2><p id="otext"></p><button class="btn" id="next"></button></div>
   </div>
   <p id="msg" aria-live="polite">Tap two neighbours, or swipe, to line up three.</p>
-  <div class="row"><button class="btn alt" id="hint">Hint</button><button class="btn alt" id="restart">New game</button></div>
+  <div class="row"><button class="btn alt" id="hint">Hint</button><button class="btn alt" id="restart">Restart</button><select class="btn alt" id="pick" aria-label="Choose level"></select></div>
   <p id="best"></p>
 </main>
 <script>
@@ -72,8 +74,14 @@ const art=[
 ];
 let g=[],cells=[],sel=null,busy=false,score=0,moves=25,level=1,best=0,drag=null;
 try{best=+localStorage.getItem('softbloom-best')||0}catch(e){}
-const goal=()=>600+level*400;
-const rnd=()=>Math.random()*art.length|0;
+const MAX=20;
+try{$('name').value=localStorage.getItem('softbloom-name')||''}catch(e){}
+const who=()=>$('name').value.trim();
+const goal=()=>level<4?1500+level*500:2000+(level-4)*90;
+const limit=()=>level<9?25:level<15?22:20;
+const rnd=()=>Math.random()*(level<4?5:art.length)|0;
+let unlocked=1;
+try{unlocked=Math.min(MAX,Math.max(1,+localStorage.getItem('softbloom-level')||1));level=unlocked}catch(e){}
 
 function matches(){
   const m=new Set();
@@ -111,7 +119,9 @@ function draw(dropped){
 function hud(){
   $('score').textContent=score;$('moves').textContent=moves;$('level').textContent=level;
   $('fill').style.width=Math.min(100,score/goal()*100)+'%';
-  $('best').textContent=`Goal ${goal()} · Best ${best}`;
+  $('best').textContent=`${who()?who()+' · ':''}Goal ${goal()} · Best ${best}`;
+  $('pick').innerHTML=Array.from({length:unlocked},(_,i)=>`<option value="${i+1}">Level ${i+1}</option>`).join('');
+  $('pick').value=level;
 }
 async function move(a,b){
   if(busy||!near(a,b))return;
@@ -141,14 +151,16 @@ async function move(a,b){
 }
 function end(won){
   busy=true;
-  $('otitle').textContent=won?'Level complete':'Out of moves';
-  $('otext').textContent=won?`You scored ${score}.`:`You reached ${score} of ${goal()}.`;
-  $('next').textContent=won?'Next level':'Try again';
-  $('next').onclick=()=>{if(won)level++;start()};
+  const done=won&&level===MAX;
+  if(won&&level<MAX&&level+1>unlocked){unlocked=level+1;try{localStorage.setItem('softbloom-level',unlocked)}catch(e){}}
+  $('otitle').textContent=done?'All levels complete':won?'Level complete':'Out of moves';
+  $('otext').textContent=won?`${who()?'Nice work, '+who()+'! ':''}You scored ${score}.`:`You reached ${score} of ${goal()}.`;
+  $('next').textContent=done?'Play from level 1':won?'Next level':'Try again';
+  $('next').onclick=()=>{if(done)level=1;else if(won)level++;start()};
   $('over').hidden=false;$('next').focus();
 }
 function start(){
-  score=0;moves=25;sel=null;busy=false;$('over').hidden=true;
+  score=0;moves=limit();sel=null;busy=false;$('over').hidden=true;
   $('msg').textContent='Tap two neighbours, or swipe, to line up three.';
   fresh();draw();hud();
 }
@@ -174,11 +186,14 @@ addEventListener('pointerup',e=>{
   if(cells[to])move(i,to);
 });
 addEventListener('pointercancel',()=>drag=null);
+$('name').oninput=()=>{try{localStorage.setItem('softbloom-name',who())}catch(e){}hud()};
+$('name').onkeydown=e=>{if(e.key==='Enter')e.target.blur()};
 $('hint').onclick=()=>{
   if(busy)return;const m=findMove();if(!m)return;
   m.forEach(i=>{cells[i].classList.remove('hint');void cells[i].offsetWidth;cells[i].classList.add('hint')});
 };
-$('restart').onclick=()=>{if(busy&&$('over').hidden)return;level=1;start()};
+$('restart').onclick=()=>{if(busy&&$('over').hidden)return;start()};
+$('pick').onchange=e=>{if(busy&&$('over').hidden){e.target.value=level;return}level=+e.target.value;start()};
 start();
 </script>
 </body>
