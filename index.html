@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>:root{color-scheme:light}body{margin:0;font-size:14px}[hidden]{display:none!important}</style>
+<title>Soft Bloom</title>
+<meta name="claude:search" content="Soft Bloom is a pastel match-3 puzzle game. Swap neighbouring shapes by tapping or swiping to line up three or more and reach the score goal within the moves. It has levels, hints and a saved best score.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600&family=Nunito:wght@500;700&display=swap">
+<style>
+/* one centred column: score cards, square board, two buttons */
+:root{--bg:#eef1fb;--ink:#3c3a5c;--mute:#6f6d92;--panel:#ffffff;--well:#dfe4f6;--accent:#8a7bd1;--on-accent:#fff}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#22213a;--ink:#eceaff;--mute:#aeabd0;--panel:#2e2c4c;--well:#37355a;--accent:#b6a8f5;--on-accent:#22213a;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#22213a;--ink:#eceaff;--mute:#aeabd0;--panel:#2e2c4c;--well:#37355a;--accent:#b6a8f5;--on-accent:#22213a;color-scheme:dark}
+body{background:var(--bg);color:var(--ink);font-family:Nunito,system-ui,sans-serif;font-weight:500}
+main{max-width:440px;margin:0 auto;padding-block:20px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));display:flex;flex-direction:column;gap:14px;box-sizing:content-box}
+h1{font:600 2rem Fredoka,system-ui,sans-serif;margin:0;text-align:center}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.stat{background:var(--panel);border-radius:14px;padding:8px;text-align:center;font-size:.8rem;color:var(--mute)}
+.stat b{display:block;font:600 1.4rem Fredoka,system-ui,sans-serif;color:var(--ink);font-variant-numeric:tabular-nums}
+.bar{height:10px;background:var(--well);border-radius:9px;overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:var(--accent);transition:width .3s}
+.wrap{position:relative}
+#board{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;background:var(--well);padding:8px;border-radius:22px;touch-action:none;user-select:none;-webkit-user-select:none}
+.cell{aspect-ratio:1;border:0;padding:8%;background:var(--panel);border-radius:28%;cursor:pointer;transition:transform .15s;min-width:0}
+.cell svg{width:100%;height:100%;display:block;pointer-events:none}
+.cell.sel{outline:3px solid var(--accent);transform:scale(1.08)}
+.cell:focus-visible{outline:3px solid var(--ink)}
+.cell.pop svg{animation:pop .25s forwards}
+.cell.drop svg{animation:drop .25s ease-out}
+.cell.hint svg{animation:wob .5s 3}
+@keyframes pop{to{transform:scale(0);opacity:0}}
+@keyframes drop{from{transform:translateY(-45%);opacity:.3}}
+@keyframes wob{50%{transform:scale(.7) rotate(12deg)}}
+@media (prefers-reduced-motion:reduce){*{animation-duration:.01s!important;transition:none!important}}
+.over{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;background:var(--panel);border-radius:22px;text-align:center;padding:16px}
+.over h2{font:600 1.7rem Fredoka,system-ui,sans-serif;margin:0}
+.row{display:flex;gap:8px;justify-content:center}
+.btn{font:600 1rem Fredoka,system-ui,sans-serif;border:0;border-radius:99px;padding:11px 24px;background:var(--accent);color:var(--on-accent);cursor:pointer}
+.btn.alt{background:var(--panel);color:var(--ink)}
+p{margin:0;text-align:center;color:var(--mute);min-height:1.4em}
+</style>
+</head>
+<body>
+<main>
+  <h1>Soft Bloom</h1>
+  <div class="stats">
+    <div class="stat">Score<b id="score">0</b></div>
+    <div class="stat">Moves<b id="moves">25</b></div>
+    <div class="stat">Level<b id="level">1</b></div>
+  </div>
+  <div class="bar"><i id="fill"></i></div>
+  <div class="wrap">
+    <div id="board"></div>
+    <div class="over" id="over" hidden><h2 id="otitle"></h2><p id="otext"></p><button class="btn" id="next"></button></div>
+  </div>
+  <p id="msg" aria-live="polite">Tap two neighbours, or swipe, to line up three.</p>
+  <div class="row"><button class="btn alt" id="hint">Hint</button><button class="btn alt" id="restart">New game</button></div>
+  <p id="best"></p>
+</main>
+<script>
+const N=7,$=id=>document.getElementById(id),wait=ms=>new Promise(r=>setTimeout(r,ms));
+const S='stroke="#4a4870" stroke-opacity=".25" stroke-width="2"';
+const art=[
+ ['pink heart',`<path ${S} fill="#f6a5bd" d="M20 35C-6 19 7 0 20 11C33 0 46 19 20 35Z"/>`],
+ ['blue drop',`<path ${S} fill="#9cc7f2" d="M20 3C27 14 33 19 33 25a13 12 0 0 1-26 0C7 19 13 14 20 3Z"/>`],
+ ['mint leaf',`<path ${S} fill="#9fdcc0" d="M5 35C3 14 16 4 36 4C36 25 25 37 5 35Z"/>`],
+ ['yellow star',`<path ${S} stroke-linejoin="round" fill="#f8d878" d="M20 3l5 11 12 1-9 8 3 12-11-6-11 6 3-12-9-8 12-1z"/>`],
+ ['lilac moon',`<path ${S} fill="#c3b1f0" d="M27 4A17 17 0 1 0 36 28A14 14 0 0 1 27 4Z"/>`],
+ ['peach flower',`<g fill="#f9bc96"><circle cx="20" cy="10" r="8"/><circle cx="30" cy="18" r="8"/><circle cx="26" cy="30" r="8"/><circle cx="14" cy="30" r="8"/><circle cx="10" cy="18" r="8"/></g><circle cx="20" cy="21" r="6" fill="#fff4d6"/>`]
+];
+let g=[],cells=[],sel=null,busy=false,score=0,moves=25,level=1,best=0,drag=null;
+try{best=+localStorage.getItem('softbloom-best')||0}catch(e){}
+const goal=()=>600+level*400;
+const rnd=()=>Math.random()*art.length|0;
+
+function matches(){
+  const m=new Set();
+  for(let a=0;a<N;a++)for(const dir of[0,1]){
+    const at=i=>dir?i*N+a:a*N+i;
+    let s=0;
+    for(let i=1;i<=N;i++){
+      if(i<N&&g[at(i)]===g[at(s)])continue;
+      if(i-s>=3)for(let k=s;k<i;k++)m.add(at(k));
+      s=i;
+    }
+  }
+  return m;
+}
+const swap=(a,b)=>{[g[a],g[b]]=[g[b],g[a]]};
+const near=(a,b)=>Math.abs(a%N-b%N)+Math.abs((a/N|0)-(b/N|0))===1;
+function findMove(){
+  for(let a=0;a<N*N;a++)for(const b of[a+1,a+N]){
+    if(b>=N*N||!near(a,b))continue;
+    swap(a,b);const ok=matches().size;swap(a,b);
+    if(ok)return[a,b];
+  }
+  return null;
+}
+function fresh(){do{g=Array.from({length:N*N},rnd)}while(matches().size||!findMove())}
+
+function draw(dropped){
+  cells.forEach((c,i)=>{
+    c.className='cell'+(i===sel?' sel':'');
+    c.innerHTML=g[i]<0?'':`<svg viewBox="0 0 40 40" aria-hidden="true">${art[g[i]][1]}</svg>`;
+    c.setAttribute('aria-label',`${g[i]<0?'empty':art[g[i]][0]}, row ${(i/N|0)+1}, column ${i%N+1}`);
+    if(dropped&&dropped.has(i))c.classList.add('drop');
+  });
+}
+function hud(){
+  $('score').textContent=score;$('moves').textContent=moves;$('level').textContent=level;
+  $('fill').style.width=Math.min(100,score/goal()*100)+'%';
+  $('best').textContent=`Goal ${goal()} · Best ${best}`;
+}
+async function move(a,b){
+  if(busy||!near(a,b))return;
+  busy=true;sel=null;swap(a,b);draw();
+  let m=matches();
+  if(!m.size){await wait(220);swap(a,b);draw();$('msg').textContent='No match there. Try another pair.';busy=false;return}
+  moves--;let chain=0;
+  while(m.size){
+    chain++;score+=m.size*20*chain;
+    if(score>best){best=score;try{localStorage.setItem('softbloom-best',best)}catch(e){}}
+    $('msg').textContent=chain>1?`Lovely chain ×${chain}`:'Nice!';
+    hud();m.forEach(i=>cells[i].classList.add('pop'));await wait(250);
+    m.forEach(i=>g[i]=-1);
+    const dropped=new Set();
+    for(let x=0;x<N;x++){
+      let to=N-1,low=-1;
+      for(let y=N-1;y>=0;y--)if(g[y*N+x]<0){low=y;break}
+      for(let y=N-1;y>=0;y--)if(g[y*N+x]>=0){g[to*N+x]=g[y*N+x];to--}
+      for(;to>=0;to--)g[to*N+x]=rnd();
+      for(let y=0;y<=low;y++)dropped.add(y*N+x);
+    }
+    draw(dropped);await wait(270);m=matches();
+  }
+  if(score>=goal())end(true);
+  else if(moves<=0)end(false);
+  else{if(!findMove()){fresh();draw();$('msg').textContent='No moves left on the board, so it was shuffled.'}busy=false}
+}
+function end(won){
+  busy=true;
+  $('otitle').textContent=won?'Level complete':'Out of moves';
+  $('otext').textContent=won?`You scored ${score}.`:`You reached ${score} of ${goal()}.`;
+  $('next').textContent=won?'Next level':'Try again';
+  $('next').onclick=()=>{if(won)level++;start()};
+  $('over').hidden=false;$('next').focus();
+}
+function start(){
+  score=0;moves=25;sel=null;busy=false;$('over').hidden=true;
+  $('msg').textContent='Tap two neighbours, or swipe, to line up three.';
+  fresh();draw();hud();
+}
+function pick(i){
+  if(busy)return;
+  if(sel!==null&&near(sel,i))return move(sel,i);
+  sel=sel===i?null:i;draw();cells[i].focus();
+}
+for(let i=0;i<N*N;i++){
+  const c=document.createElement('button');c.type='button';c.id='c'+i;cells.push(c);$('board').appendChild(c);
+  c.addEventListener('pointerdown',e=>{drag={i,x:e.clientX,y:e.clientY};c.releasePointerCapture?.(e.pointerId)});
+  c.addEventListener('click',e=>{if(e.detail===0)pick(i)});
+  c.addEventListener('keydown',e=>{
+    const d={ArrowLeft:-1,ArrowRight:1,ArrowUp:-N,ArrowDown:N}[e.key];
+    if(d&&cells[i+d]&&near(i,i+d)){e.preventDefault();cells[i+d].focus()}
+  });
+}
+addEventListener('pointerup',e=>{
+  if(!drag)return;const{i,x,y}=drag;drag=null;
+  const dx=e.clientX-x,dy=e.clientY-y;
+  if(Math.hypot(dx,dy)<18)return pick(i);
+  const to=Math.abs(dx)>Math.abs(dy)?i+Math.sign(dx):i+Math.sign(dy)*N;
+  if(cells[to])move(i,to);
+});
+addEventListener('pointercancel',()=>drag=null);
+$('hint').onclick=()=>{
+  if(busy)return;const m=findMove();if(!m)return;
+  m.forEach(i=>{cells[i].classList.remove('hint');void cells[i].offsetWidth;cells[i].classList.add('hint')});
+};
+$('restart').onclick=()=>{if(busy&&$('over').hidden)return;level=1;start()};
+start();
+</script>
+</body>
+</html>
